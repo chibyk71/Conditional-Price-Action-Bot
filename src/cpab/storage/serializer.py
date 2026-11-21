@@ -26,14 +26,18 @@ def _json(value: Any) -> str:
 def serialize_signal(sig: Signal) -> dict[str, Any]:
     """Serialize a :class:`Signal` into a flat dict of SQL column values."""
     return {
-        "id": sig.id,
-        "condition_id": sig.condition_id,
+        "signal_id": sig.signal_id,
+        "setup_id": sig.setup_id,
+        "instance_id": sig.instance_id,
+        "config_id": sig.config_id,
         "symbol": sig.symbol,
         "timeframe": sig.timeframe,
         "candle_epoch": int(sig.candle_epoch),
         "generated_at": float(sig.generated_at),
-        "reasons": _json(sig.reasons),
-        "metadata": _json(sig.metadata),
+        "created_at": sig.created_at,
+        "serializer_version": int(sig.serializer_version),
+        "payload_json": _json(sig.payload_json),
+        "identity_sha256": sig.identity_sha256,
     }
 
 
@@ -62,16 +66,25 @@ def serialize_observation(obs: Observation) -> dict[str, Any]:
 def compute_fingerprint(sig: Signal, supporting: list[Observation]) -> str:
     """Compute a deterministic SHA-256 fingerprint.
 
-    Excludes ``Signal.generated_at`` and each supporting
-    ``Observation.detected_at`` per the locked exclusion list in §17.1.
+    Excluded from identity:
+      - Signal.generated_at  (wall-clock emission time — not part of identity)
+      - each supporting Observation.detected_at  (wall-clock detection time)
+
+    Covers the durable §17.1 identity fields: signal_id, setup_id, instance_id,
+    config_id, symbol, timeframe, candle_epoch, created_at, serializer_version,
+    payload_json, identity_sha256.
     """
     h = hashlib.sha256()
 
     # Signal fields (generated_at excluded).
     h.update(b"sig|")
-    h.update(sig.id.encode("utf-8"))
+    h.update(sig.signal_id.encode("utf-8"))
     h.update(b"|")
-    h.update(sig.condition_id.encode("utf-8"))
+    h.update(sig.setup_id.encode("utf-8"))
+    h.update(b"|")
+    h.update(sig.instance_id.encode("utf-8"))
+    h.update(b"|")
+    h.update(sig.config_id.encode("utf-8"))
     h.update(b"|")
     h.update(sig.symbol.encode("utf-8"))
     h.update(b"|")
@@ -79,9 +92,13 @@ def compute_fingerprint(sig: Signal, supporting: list[Observation]) -> str:
     h.update(b"|")
     h.update(str(int(sig.candle_epoch)).encode("ascii"))
     h.update(b"|")
-    h.update(_json(sig.reasons).encode("utf-8"))
+    h.update(sig.created_at.encode("ascii"))
     h.update(b"|")
-    h.update(_json(sig.metadata).encode("utf-8"))
+    h.update(str(int(sig.serializer_version)).encode("ascii"))
+    h.update(b"|")
+    h.update(_json(sig.payload_json).encode("utf-8"))
+    h.update(b"|")
+    h.update(sig.identity_sha256.encode("ascii"))
     h.update(b"|")
 
     # Supporting observations (detected_at excluded), ordered by id for stability.

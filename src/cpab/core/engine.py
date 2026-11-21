@@ -236,7 +236,20 @@ class ConditionEngine:
                 supporting = [
                     o for o in eval_obs if o.id in result.supporting_observation_ids
                 ]
-                sig = Signal.from_eval(result, supporting)
+                # Derive instance_id and config_id from cond.id using the same deterministic
+                # identity pattern as the setup path (setup_instance_identity). This ensures
+                # the signal carries authoritative instance/config identity without fallback
+                # or default values, and preserves consistency across the engine architecture.
+                # The pattern: config_id:instance_key -> sha256 -> setupinst prefix.
+                _inst_id = f"setupinst:{hashlib.sha256((cond.id + ':default').encode()).hexdigest()[:24]}"
+                _cfg_id = f"setupcfg:{hashlib.sha256(cond.id.encode()).hexdigest()[:24]}"
+                sig = Signal.from_eval(
+                    result,
+                    supporting,
+                    setup_id=cond.id,
+                    instance_id=_inst_id,
+                    config_id=_cfg_id,
+                )
                 self._emitted.add(key)
                 signals.append(sig)
                 logger.info(

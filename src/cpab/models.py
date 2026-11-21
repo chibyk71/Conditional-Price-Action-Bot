@@ -423,27 +423,50 @@ class ConditionEvalResult:
 
 @dataclass
 class Signal:
-    """Explainable signal produced when a condition is satisfied. No trade execution."""
+    """Explainable signal produced when a condition is satisfied. No trade execution.
 
-    id: str
-    condition_id: str
+    Storage representation (§17.1) maps these fields to the ``signals`` table:
+      - id -> signal_id
+      - condition_id -> setup_id
+      - instance_id -> instance_id
+      - config_id -> config_id
+      - timeframe -> timeframe
+      - candle_epoch -> candle_epoch
+      - generated_at -> generated_at
+      - created_at -> created_at
+      - serializer_version -> serializer_version
+      - payload_json -> payload_json
+      - identity_sha256 -> identity_sha256
+    """
+
+    signal_id: str
+    setup_id: str
+    instance_id: str
+    config_id: str
     symbol: str
     timeframe: str
     candle_epoch: int
     generated_at: float
-    supporting_observations: list[Observation]
-    reasons: list[str]
+    created_at: str
+    serializer_version: int = 1
+    payload_json: dict[str, Any] = field(default_factory=dict)
+    identity_sha256: str = ""
+    supporting_observations: list[Observation] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "id": self.id,
-            "condition_id": self.condition_id,
+            "signal_id": self.signal_id,
+            "setup_id": self.setup_id,
             "symbol": self.symbol,
             "timeframe": self.timeframe,
             "candle_epoch": self.candle_epoch,
             "generated_at": self.generated_at,
-            "reasons": self.reasons,
+            "created_at": self.created_at,
+            "serializer_version": self.serializer_version,
+            "payload_json": self.payload_json,
+            "identity_sha256": self.identity_sha256,
             "supporting_observations": [
                 {
                     "id": o.id,
@@ -457,6 +480,7 @@ class Signal:
                 }
                 for o in self.supporting_observations
             ],
+            "reasons": self.reasons,
             "metadata": self.metadata,
         }
 
@@ -464,16 +488,24 @@ class Signal:
     def from_eval(
         result: ConditionEvalResult,
         observations: list[Observation],
+        setup_id: str,
+        instance_id: str,
+        config_id: str,
     ) -> "Signal":
         return Signal(
-            id=str(uuid.uuid4()),
-            condition_id=result.condition_id,
+            signal_id=str(uuid.uuid4()),
+            setup_id=setup_id,
+            instance_id=instance_id,
+            config_id=config_id,
             symbol=result.symbol,
             timeframe=result.timeframe,
             candle_epoch=result.candle_epoch or 0,
             generated_at=time.time(),
+            created_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             supporting_observations=observations,
             reasons=list(result.reasons),
+            payload_json={},
+            identity_sha256="",
         )
 
 

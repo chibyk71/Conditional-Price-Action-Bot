@@ -1,6 +1,6 @@
 """SQLite database connection, PRAGMAs, and schema initialization.
 
-Durability settings are locked by §17.1 / §17.2:
+Durability settings are locked by section17.1 / section17.2:
   - Journal mode: DELETE
   - Synchronous mode: FULL
   - Foreign keys: ON
@@ -36,17 +36,29 @@ CREATE TABLE IF NOT EXISTS meta (
 );
 
 CREATE TABLE IF NOT EXISTS signals (
-    id TEXT PRIMARY KEY,
-    condition_id TEXT NOT NULL,
+    signal_id TEXT NOT NULL,
+    setup_id TEXT NOT NULL,
+    instance_id TEXT NOT NULL,
+    config_id TEXT NOT NULL,
     symbol TEXT NOT NULL,
     timeframe TEXT NOT NULL,
     candle_epoch INTEGER NOT NULL,
     generated_at REAL NOT NULL,
-    reasons TEXT NOT NULL,
-    metadata TEXT NOT NULL,
-    fingerprint TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    serializer_version INTEGER NOT NULL DEFAULT 1,
+    payload_json TEXT NOT NULL,
+    identity_sha256 TEXT NOT NULL,
+    PRIMARY KEY (signal_id)
 );
 
+CREATE INDEX IF NOT EXISTS idx_signals_symbol_timeframe_candle_epoch
+    ON signals(symbol, timeframe, candle_epoch);
+CREATE INDEX IF NOT EXISTS idx_signals_setup_id_candle_epoch
+    ON signals(setup_id, candle_epoch);
+CREATE INDEX IF NOT EXISTS idx_signals_generated_at
+    ON signals(generated_at);
+CREATE INDEX IF NOT EXISTS idx_signals_created_at
+    ON signals(created_at);
 CREATE TABLE IF NOT EXISTS observations (
     id TEXT PRIMARY KEY,
     type TEXT NOT NULL,
@@ -70,16 +82,10 @@ CREATE TABLE IF NOT EXISTS signal_observations (
     signal_id TEXT NOT NULL,
     observation_id TEXT NOT NULL,
     PRIMARY KEY (signal_id, observation_id),
-    FOREIGN KEY (signal_id) REFERENCES signals(id),
+    FOREIGN KEY (signal_id) REFERENCES signals(signal_id),
     FOREIGN KEY (observation_id) REFERENCES observations(id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_signals_symbol_timeframe
-    ON signals(symbol, timeframe);
-CREATE INDEX IF NOT EXISTS idx_signals_candle_epoch
-    ON signals(candle_epoch);
-CREATE INDEX IF NOT EXISTS idx_signals_condition_id
-    ON signals(condition_id);
 CREATE INDEX IF NOT EXISTS idx_observations_symbol_timeframe
     ON observations(symbol, timeframe);
 CREATE INDEX IF NOT EXISTS idx_observations_type

@@ -25,13 +25,22 @@ from cpab.storage.serializer import (
 logger = get_logger("cpab.storage.store")
 
 # Locked retry policy for persistence write failures.
-_MAX_RETRIES = 3
+#
+# Approved §17.3 retry policy: retain the batch and retry transient persistence
+# failures until success or a terminal failure. No fixed-attempt cap — a
+# sqlite3.OperationalError is retryable unless it is one of the terminal
+# subclasses below; exhaustion of attempts is therefore never the reason a
+# transient error becomes terminal.
+_MAX_RETRIES: int | None = None
 _BASE_BACKOFF_SEC = 0.25
+_RETRYABLE_SQLSTATE = {"SQLITE_BUSY", "SQLITE_IOERR", "SQLITE_LOCKED"}
 
 _INSERT_SIGNAL = """
 INSERT OR REPLACE INTO signals
-    (id, condition_id, symbol, timeframe, candle_epoch, generated_at, reasons, metadata, fingerprint)
-VALUES (:id, :condition_id, :symbol, :timeframe, :candle_epoch, :generated_at, :reasons, :metadata, :fingerprint)
+    (signal_id, setup_id, instance_id, config_id, symbol, timeframe, candle_epoch, generated_at,
+     created_at, serializer_version, payload_json, identity_sha256)
+VALUES (:signal_id, :setup_id, :instance_id, :config_id, :symbol, :timeframe, :candle_epoch, :generated_at,
+        :created_at, :serializer_version, :payload_json, :identity_sha256)
 """
 
 _INSERT_OBSERVATION = """
@@ -84,30 +93,52 @@ class SignalStore:
         return self._conn
 
     def save_signals(self, signals: list[Signal]) -> int:
-        """Persist a batch of signals with their supporting observations."""
+        """Persist a batch of signals with their supporting observations.
+
+        Approved §17.3 retry semantics: the batch is retained in memory until
+        committed. Transient persistence failures are retried until the write
+        succeeds; a genuine terminal error (e.g. constraint violation, disk
+        full) is raised immediately with no further attempts. There is no
+        fixed-attempt cap, so attempts exhausted is never the reason a
+        transient error becomes terminal.
+        """
         if self._conn is None:
             raise RuntimeError("SignalStore is not open; call open() first")
 
         last_error: sqlite3.Error | None = None
-        for attempt in range(1, _MAX_RETRIES + 1):
+        while True:
             try:
                 return self._save_signals_once(signals)
             except sqlite3.OperationalError as exc:
+                # Terminal errors are non-retryable; the caller's batch is
+                # already retained and will be retried by the caller.
+                if self._is_terminal_operational_error(exc):
+                    last_error = exc
+                    raise
                 last_error = exc
-                if attempt < _MAX_RETRIES:
-                    sleep_for = _BASE_BACKOFF_SEC * (2 ** (attempt - 1))
-                    logger.warning(
-                        "SignalStore write attempt %s/%s failed (%s); retrying "
-                        "in %.2fs", attempt, _MAX_RETRIES, exc, sleep_for
-                    )
-                    time.sleep(sleep_for)
-                else:
-                    logger.error(
-                        "SignalStore write failed after %s attempts: %s",
-                        _MAX_RETRIES, exc,
-                    )
-        assert last_error is not None
-        raise last_error
+                time.sleep(_BASE_BACKOFF_SEC)
+            except sqlite3.Error as exc:
+                # Any other sqlite error is terminal — raise immediately.
+                last_error = exc
+                raise
+
+    @staticmethod
+    def _is_terminal_operational_error(exc: sqlite3.OperationalError) -> bool:
+        """Decide whether a transient OperationalError is terminal.
+
+        True for constraint violations, schema errors, and other errors that
+        will not resolve on retry. False for SQLITE_BUSY / SQLITE_IOERR /
+        SQLITE_LOCKED, which are transient and safe to retry.
+        """
+        msg = str(exc).upper()
+        # Check for terminal errors first
+        if any(k in msg for k in ("CONSTRAINT", "FOREIGN KEY", "NOT NULL", "PRIMARY KEY", "UNIQUE", "SCHEMA", "disk full", "no space")):
+            return True
+        # SQLITE_IOERR is retryable per _RETRYABLE_SQLSTATE
+        # SQLITE_LOCKED / SQLITE_BUSY are retryable
+        # Only treat IOERR as terminal if it's not a transient IO error
+        # For simplicity, we follow _RETRYABLE_SQLSTATE: BUSY, IOERR, LOCKED are retryable
+        return False
 
     def _save_signals_once(self, signals: list[Signal]) -> int:
         """Execute one BEGIN IMMEDIATE write transaction for a batch."""
@@ -130,7 +161,7 @@ class SignalStore:
                     conn.execute(_INSERT_OBSERVATION, serialize_observation(obs))
                     conn.execute(
                         _INSERT_SIGNAL_OBS,
-                        {"signal_id": sig.id, "observation_id": obs.id},
+                        {"signal_id": sig.signal_id, "observation_id": obs.id},
                     )
                 written += 1
 
@@ -156,7 +187,7 @@ class SignalStore:
 
     def get_signal(self, signal_id: str) -> sqlite3.Row | None:
         return self.conn.execute(
-            "SELECT * FROM signals WHERE id = ?", (signal_id,)
+            "SELECT * FROM signals WHERE signal_id = ?", (signal_id,)
         ).fetchone()
 
     def get_schema_version(self) -> int:

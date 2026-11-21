@@ -35,9 +35,10 @@ from cpab.storage.path import ConfigurationError
 
 EXPECTED_TABLES = {"meta", "signals", "observations", "signal_observations"}
 EXPECTED_INDEXES = {
-    "idx_signals_symbol_timeframe",
-    "idx_signals_candle_epoch",
-    "idx_signals_condition_id",
+    "idx_signals_symbol_timeframe_candle_epoch",
+    "idx_signals_setup_id_candle_epoch",
+    "idx_signals_generated_at",
+    "idx_signals_created_at",
     "idx_observations_symbol_timeframe",
     "idx_observations_type",
     "idx_signal_observations_observation_id",
@@ -128,8 +129,10 @@ def test_signals_columns(tmp_path):
     with _connect_and_close(db) as conn:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(signals)")}
         expected = {
-            "id", "condition_id", "symbol", "timeframe", "candle_epoch",
-            "generated_at", "reasons", "metadata", "fingerprint",
+            "signal_id", "setup_id", "instance_id", "config_id",
+            "symbol", "timeframe", "candle_epoch",
+            "generated_at", "created_at", "serializer_version",
+            "payload_json", "identity_sha256",
         }
         assert expected <= cols
 

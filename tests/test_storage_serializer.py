@@ -35,8 +35,10 @@ def _make_observation(oid="obs-1", detected_at=1000000.0, **overrides):
 
 def _make_signal(sid="sig-1", generated_at=1000000.0, **overrides):
     data = dict(
-        id=sid, condition_id="cond-1", symbol="R_100", timeframe="1m",
-        candle_epoch=1700000000, generated_at=generated_at,
+        signal_id=sid, setup_id="setup-1", instance_id="inst-1", config_id="config-1",
+        symbol="R_100", timeframe="1m", candle_epoch=1700000000, generated_at=generated_at,
+        created_at="2026-01-01T00:00:00Z", serializer_version=1,
+        payload_json={}, identity_sha256="",
         supporting_observations=[], reasons=["r1"], metadata={"m": 1},
     )
     data.update(overrides)
@@ -49,15 +51,17 @@ def test_serialize_signal_round_trip():
     obs = _make_observation()
     sig = _make_signal(supporting_observations=[obs])
     row = serialize_signal(sig)
-    assert row["id"] == sig.id
-    assert row["condition_id"] == sig.condition_id
+    assert row["signal_id"] == sig.signal_id
+    assert row["setup_id"] == sig.setup_id
+    assert row["instance_id"] == sig.instance_id
+    assert row["config_id"] == sig.config_id
     assert row["symbol"] == sig.symbol
     assert row["timeframe"] == sig.timeframe
     assert row["candle_epoch"] == sig.candle_epoch
     assert row["generated_at"] == sig.generated_at
     import json
-    assert json.loads(row["reasons"]) == sig.reasons
-    assert json.loads(row["metadata"]) == sig.metadata
+    assert json.loads(row["payload_json"]) == sig.payload_json
+    assert row["identity_sha256"] == sig.identity_sha256
 
 
 def test_serialize_observation_round_trip():
@@ -109,8 +113,8 @@ def test_fingerprint_deterministic():
 
 def test_fingerprint_changes_with_signal_fields():
     obs = _make_observation()
-    sig_a = _make_signal(condition_id="cond-a", supporting_observations=[obs])
-    sig_b = _make_signal(condition_id="cond-b", supporting_observations=[obs])
+    sig_a = _make_signal(setup_id="setup-a", supporting_observations=[obs])
+    sig_b = _make_signal(setup_id="setup-b", supporting_observations=[obs])
     assert compute_fingerprint(sig_a, [obs]) != compute_fingerprint(sig_b, [obs])
 
 

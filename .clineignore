@@ -1,0 +1,32 @@
+# Python environments
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Git internals
+.git/
+
+# Generated files
+htmlcov/
+.coverage
+dist/
+build/
+*.egg-info/
+
+# Logs and temporary data
+*.log
+*.tmp
+*.cache
+
+# Editor and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
