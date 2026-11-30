@@ -368,10 +368,10 @@ def test_a6_completion_deterministic_signal_identity_from_fresh_state():
             runs.append(_run(setup, dets, candles))
         a, b = runs
         assert a.final_setup_states == b.final_setup_states, case_key
-        assert [s.id for s in a.signals] == [s.id for s in b.signals], (
+        assert [s.signal_id for s in a.signals] == [s.signal_id for s in b.signals], (
             case_key,
-            [s.id for s in a.signals],
-            [s.id for s in b.signals],
+            [s.signal_id for s in a.signals],
+            [s.signal_id for s in b.signals],
         )
         assert a.final_setup_states.get(setup.setup_id) == meta["expected_terminal"], case_key
         tc_a = a.transition_cycle(setup.setup_id, meta["expected_terminal"])

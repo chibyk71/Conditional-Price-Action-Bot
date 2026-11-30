@@ -105,7 +105,7 @@ def test_a6_phase8a_completion():
             timeframe_seconds=TF_SEC, candles=candles, arm_count=6,
         ))
         assert ok
-        assert r.signals[0].id == r2.signals[0].id
+        assert r.signals[0].signal_id == r2.signals[0].signal_id
         _mark(fid, True)
     except Exception as exc:
         _mark(fid, False, error=str(exc))

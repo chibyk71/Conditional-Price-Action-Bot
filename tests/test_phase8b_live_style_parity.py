@@ -113,7 +113,7 @@ def test_replay_vs_live_style_matching_on_identical_inputs():
             a.cycle_index, a.effective_candle_epochs, b.effective_candle_epochs
         )
     assert replay.final_setup_states == live.final_setup_states
-    assert [s.id for s in replay.signals] == [s.id for s in live.signals]
+    assert [s.signal_id for s in replay.signals] == [s.signal_id for s in live.signals]
     cmp = compare_replay_runs(replay, live, setup_ids=[setup.setup_id])
     assert cmp.matching and not cmp.input_divergence and not cmp.engine_divergence, cmp.to_dict()
     assert live.cycles[0].monitoring is not None
@@ -376,7 +376,7 @@ def test_replay_vs_live_style_full_match_on_closed_series():
         )
     )
     assert replay.final_setup_states == live.final_setup_states
-    assert [s.id for s in replay.signals] == [s.id for s in live.signals]
+    assert [s.signal_id for s in replay.signals] == [s.signal_id for s in live.signals]
     for a, b in zip(replay.cycles, live.cycles):
         assert a.effective_candle_epochs == b.effective_candle_epochs
         assert a.setup_states == b.setup_states
