@@ -284,7 +284,9 @@ def test_one_shot_failure_returns_nonzero(tmp_path):
             mock_market = FakeMarket(_candles())
             mock_market_cls.return_value = mock_market
 
-            with patch("cpab.main.signal"):
+            # Do not mock the signal module (would turn SIGINT into MagicMock).
+            # Stub only handler registration; keep real signal constants.
+            with patch("asyncio.base_events.BaseEventLoop.add_signal_handler"):
                 # Force evaluate_once to return a signal, then make save fail
                 with patch.object(ConditionEngine, "evaluate_once",
                                   return_value=[sig]):
@@ -320,7 +322,9 @@ def test_shutdown_drain_completes_current_batch(tmp_path):
             mock_market = FakeMarket(_candles())
             mock_market_cls.return_value = mock_market
 
-            with patch("cpab.main.signal"):
+            # Do not mock the signal module (would turn SIGINT into MagicMock).
+            # Stub only handler registration; keep real signal constants.
+            with patch("asyncio.base_events.BaseEventLoop.add_signal_handler"):
                 calls = {"n": 0}
                 def patched_eval(self):
                     calls["n"] += 1
