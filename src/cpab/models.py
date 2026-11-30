@@ -459,6 +459,8 @@ class Signal:
         return {
             "signal_id": self.signal_id,
             "setup_id": self.setup_id,
+            "instance_id": self.instance_id,
+            "config_id": self.config_id,
             "symbol": self.symbol,
             "timeframe": self.timeframe,
             "candle_epoch": self.candle_epoch,

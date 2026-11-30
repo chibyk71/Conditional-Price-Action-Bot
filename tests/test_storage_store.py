@@ -31,7 +31,14 @@ def _make_observation(oid="obs-1", **overrides):
     return Observation(**data)
 
 
-def _make_signal(sid="sig-1", setup_id="setup-1", instance_id="inst-1", config_id="config-1", **overrides):
+def _make_signal(
+    sid="sigsetup:aaaaaaaaaaaaaaaaaaaaaaaa",
+    setup_id="setup-1",
+    instance_id="setupinst:bbbbbbbbbbbbbbbbbbbbbbbb",
+    config_id="setupcfg:cccccccccccccccccccccccc",
+    **overrides,
+):
+    """Default factory produces an eligible Phase 8C setup-lifecycle signal."""
     obs = _make_observation()
     data = dict(
         signal_id=sid,
@@ -47,6 +54,7 @@ def _make_signal(sid="sig-1", setup_id="setup-1", instance_id="inst-1", config_i
         reasons=["r1"],
         payload_json={},
         identity_sha256="",
+        metadata={"kind": "setup"},
     )
     data.update(overrides)
     return Signal(**data)
@@ -81,8 +89,8 @@ def test_save_signals_idempotent_observations(tmp_path):
     store.open()
     try:
         obs = _make_observation()
-        sig_a = _make_signal(sid="sig-a", setup_id="setup-a", supporting_observations=[obs])
-        sig_b = _make_signal(sid="sig-b", setup_id="setup-b", supporting_observations=[obs])
+        sig_a = _make_signal(sid="sigsetup:aaaaaaaaaaaaaaaaaaaaaaa1", setup_id="setup-a", supporting_observations=[obs])
+        sig_b = _make_signal(sid="sigsetup:aaaaaaaaaaaaaaaaaaaaaaa2", setup_id="setup-b", supporting_observations=[obs])
         store.save_signals([sig_a, sig_b])
         assert store.signal_count() == 2
         assert store.observation_count() == 1  # same obs, stored once
@@ -139,3 +147,153 @@ def test_store_schema_version(tmp_path):
         assert store.get_schema_version() == 1
     finally:
         store.close()
+
+
+# -- Phase 8C Rev2 eligibility gate ----------------------------------------
+
+def test_legacy_condition_signal_not_persisted(tmp_path):
+    """Legacy signals (no kind=setup, empty identities) are excluded."""
+    db = str(tmp_path / "store.sqlite3")
+    store = SignalStore(db)
+    store.open()
+    try:
+        legacy = _make_signal(
+            sid="uuid-style-id",
+            setup_id="cond-legacy",
+            instance_id="",
+            config_id="",
+            metadata={},  # no kind=setup
+        )
+        n = store.save_signals([legacy])
+        assert n == 0
+        assert store.signal_count() == 0
+    finally:
+        store.close()
+
+
+def test_kind_setup_alone_insufficient(tmp_path):
+    """metadata kind=setup alone does not make a signal eligible."""
+    db = str(tmp_path / "store.sqlite3")
+    store = SignalStore(db)
+    store.open()
+    try:
+        # kind set, but IDs lack required prefixes / are empty
+        only_kind = _make_signal(
+            sid="not-a-sigsetup-id",
+            setup_id="setup-1",
+            instance_id="inst-1",
+            config_id="cfg-1",
+            metadata={"kind": "setup"},
+        )
+        n = store.save_signals([only_kind])
+        assert n == 0
+        assert store.signal_count() == 0
+    finally:
+        store.close()
+
+
+def test_each_predicate_failure_excludes(tmp_path):
+    """Each individual failed predicate condition causes exclusion."""
+    db = str(tmp_path / "store.sqlite3")
+    store = SignalStore(db)
+    store.open()
+    try:
+        base = dict(
+            sid="sigsetup:aaaaaaaaaaaaaaaaaaaaaaaa",
+            setup_id="setup-1",
+            instance_id="setupinst:bbbbbbbbbbbbbbbbbbbbbbbb",
+            config_id="setupcfg:cccccccccccccccccccccccc",
+            metadata={"kind": "setup"},
+        )
+        # Missing kind
+        assert store.save_signals([_make_signal(**{**base, "metadata": {}})]) == 0
+        # Bad signal_id prefix
+        assert store.save_signals([_make_signal(**{**base, "sid": "other:xxx"})]) == 0
+        # Empty setup_id
+        assert store.save_signals([_make_signal(**{**base, "setup_id": ""})]) == 0
+        # Bad instance_id prefix
+        assert store.save_signals([_make_signal(**{**base, "instance_id": "x"})]) == 0
+        # Bad config_id prefix
+        assert store.save_signals([_make_signal(**{**base, "config_id": "y"})]) == 0
+        assert store.signal_count() == 0
+    finally:
+        store.close()
+
+
+def test_setup_lifecycle_signal_persisted_with_identities(tmp_path):
+    """Eligible setup-lifecycle signal is written with identity columns intact."""
+    db = str(tmp_path / "store.sqlite3")
+    store = SignalStore(db)
+    store.open()
+    try:
+        sig = _make_signal()
+        n = store.save_signals([sig])
+        assert n == 1
+        row = store.get_signal(sig.signal_id)
+        assert row is not None
+        assert row["signal_id"] == sig.signal_id
+        assert row["setup_id"] == sig.setup_id
+        assert row["instance_id"] == sig.instance_id
+        assert row["config_id"] == sig.config_id
+        assert row["instance_id"].startswith("setupinst:")
+        assert row["config_id"].startswith("setupcfg:")
+        # Schema has no fingerprint column
+        assert "fingerprint" not in row.keys()
+    finally:
+        store.close()
+
+
+def test_mixed_batch_only_eligible_setup_persisted(tmp_path):
+    """Mixed batch: only eligible setup signals are written."""
+    db = str(tmp_path / "store.sqlite3")
+    store = SignalStore(db)
+    store.open()
+    try:
+        eligible = _make_signal(sid="sigsetup:dddddddddddddddddddddddd")
+        legacy = _make_signal(
+            sid="legacy-uuid",
+            setup_id="cond-x",
+            instance_id="",
+            config_id="",
+            metadata={},
+        )
+        n = store.save_signals([legacy, eligible])
+        assert n == 1
+        assert store.signal_count() == 1
+        assert store.get_signal(eligible.signal_id) is not None
+        assert store.get_signal(legacy.signal_id) is None
+    finally:
+        store.close()
+
+
+def test_save_signals_does_not_write_fingerprint_key(tmp_path):
+    """Insert succeeds; row has no dependence on a fingerprint key/column."""
+    db = str(tmp_path / "store.sqlite3")
+    store = SignalStore(db)
+    store.open()
+    try:
+        sig = _make_signal()
+        store.save_signals([sig])
+        cols = [
+            r[1]
+            for r in store.conn.execute("PRAGMA table_info(signals)").fetchall()
+        ]
+        assert "fingerprint" not in cols
+        row = store.get_signal(sig.signal_id)
+        assert row is not None
+        assert store.get_schema_version() == 1
+    finally:
+        store.close()
+
+
+def test_to_dict_includes_instance_and_config_id():
+    """Signal.to_dict() must include instance_id and config_id (contract §2.3)."""
+    sig = _make_signal()
+    d = sig.to_dict()
+    assert "instance_id" in d
+    assert "config_id" in d
+    assert d["instance_id"] == sig.instance_id
+    assert d["config_id"] == sig.config_id
+    assert d["signal_id"] == sig.signal_id
+    assert d["setup_id"] == sig.setup_id
+    assert "condition_id" not in d

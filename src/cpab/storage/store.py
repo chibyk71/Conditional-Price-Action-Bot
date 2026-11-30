@@ -17,12 +17,40 @@ from cpab.logging_setup import get_logger
 from cpab.models import Observation, Signal
 from cpab.storage.database import connect
 from cpab.storage.serializer import (
-    compute_fingerprint,
     serialize_observation,
     serialize_signal,
 )
 
 logger = get_logger("cpab.storage.store")
+
+# Deterministic diagnostic reason when a signal fails the Phase 8C eligibility
+# predicate (L1 / Rev2 §2.1). Stable; not wall-clock or random.
+_SKIP_REASON_LEGACY_OR_INVALID = "legacy_or_invalid_setup_signal_excluded_from_persistence"
+
+
+def is_eligible_for_persistence(sig: Signal) -> bool:
+    """Return True iff *sig* satisfies the complete Phase 8C eligibility predicate.
+
+    A signal is eligible if and only if ALL of the following hold:
+      1. metadata kind == \"setup\"
+      2. signal_id is non-empty and starts with \"sigsetup:\"
+      3. setup_id is non-empty
+      4. instance_id is non-empty and starts with \"setupinst:\"
+      5. config_id is non-empty and starts with \"setupcfg:\"
+
+    The consumer does not recalculate or replace these identities.
+    """
+    if (sig.metadata or {}).get("kind") != "setup":
+        return False
+    if not isinstance(sig.signal_id, str) or not sig.signal_id.startswith("sigsetup:"):
+        return False
+    if not isinstance(sig.setup_id, str) or not sig.setup_id:
+        return False
+    if not isinstance(sig.instance_id, str) or not sig.instance_id.startswith("setupinst:"):
+        return False
+    if not isinstance(sig.config_id, str) or not sig.config_id.startswith("setupcfg:"):
+        return False
+    return True
 
 # Locked retry policy for persistence write failures.
 #
@@ -141,20 +169,44 @@ class SignalStore:
         return False
 
     def _save_signals_once(self, signals: list[Signal]) -> int:
-        """Execute one BEGIN IMMEDIATE write transaction for a batch."""
+        """Execute one BEGIN IMMEDIATE write transaction for a batch.
+
+        Only signals that pass :func:`is_eligible_for_persistence` are written.
+        Ineligible signals are skipped with a deterministic diagnostic.
+        """
         if not signals:
+            return 0
+
+        eligible: list[Signal] = []
+        skipped = 0
+        for sig in signals:
+            if is_eligible_for_persistence(sig):
+                eligible.append(sig)
+            else:
+                skipped += 1
+                logger.info(
+                    "Skipping signal signal_id=%s setup_id=%s reason=%s",
+                    getattr(sig, "signal_id", None),
+                    getattr(sig, "setup_id", None),
+                    _SKIP_REASON_LEGACY_OR_INVALID,
+                )
+
+        if not eligible:
+            if skipped:
+                logger.info(
+                    "No eligible signals to persist (%s skipped)", skipped
+                )
             return 0
 
         conn = self.conn
         conn.execute("BEGIN IMMEDIATE")
         try:
             written = 0
-            for sig in signals:
+            for sig in eligible:
                 obs_list = list(sig.supporting_observations)
-                fingerprint = compute_fingerprint(sig, obs_list)
-
+                # F1: fingerprint is ephemeral/diagnostic only — do not assign
+                # to a row key; schema v1 has no fingerprint column.
                 signal_row = serialize_signal(sig)
-                signal_row["fingerprint"] = fingerprint
                 conn.execute(_INSERT_SIGNAL, signal_row)
 
                 for obs in obs_list:
@@ -167,7 +219,10 @@ class SignalStore:
 
             conn.commit()
             logger.info(
-                "Persisted %s signal(s) to %s", written, self.db_path
+                "Persisted %s signal(s) to %s (%s skipped ineligible)",
+                written,
+                self.db_path,
+                skipped,
             )
             return written
         except BaseException:

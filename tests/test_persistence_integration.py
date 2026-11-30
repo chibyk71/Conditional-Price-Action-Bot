@@ -25,6 +25,8 @@ from cpab.core.engine import ConditionEngine
 from cpab.detectors.base import PriceActionDetector
 from cpab.market.readiness import ReadinessManager
 from cpab.models import Candle, ConditionDef, Observation, ReadinessState, Signal
+from cpab.conditions.schema import SCHEMA_VERSION_V1, SetupDef
+from cpab.conditions.expression import ObservationRequirement
 from cpab.storage.store import SignalStore
 
 
@@ -93,6 +95,31 @@ def _ready_rm():
     return rm
 
 
+def _eligible_setup_signal(sid="sigsetup:aaaaaaaaaaaaaaaaaaaaaaaa", setup_id="setup-1",
+                           instance_id="setupinst:bbbbbbbbbbbbbbbbbbbbbbbb",
+                           config_id="setupcfg:cccccccccccccccccccccccc", **overrides):
+    """Construct a Signal that satisfies the Phase 8C eligibility predicate."""
+    obs = _obs()
+    data = dict(
+        signal_id=sid,
+        setup_id=setup_id,
+        instance_id=instance_id,
+        config_id=config_id,
+        symbol="R_100",
+        timeframe="1m",
+        candle_epoch=1_700_000_000,
+        generated_at=1000000.0,
+        created_at="2026-01-01T00:00:00Z",
+        supporting_observations=[obs],
+        reasons=["r1"],
+        metadata={"kind": "setup"},
+        payload_json={},
+        identity_sha256="",
+    )
+    data.update(overrides)
+    return Signal(**data)
+
+
 def _write_config(tmp_path, db_path):
     """Write a YAML config with safe (forward-slash) paths."""
     cfg_path = tmp_path / "config.yaml"
@@ -109,6 +136,7 @@ def _write_config(tmp_path, db_path):
 # -- A29: one-shot mode persists signals --------------------------------
 
 def test_one_shot_persists_signals(tmp_path):
+    """Eligible setup-lifecycle signals persist; legacy ConditionDef do not."""
     db = str(tmp_path / "signals.sqlite3")
     cfg_path = _write_config(tmp_path, db)
     cfg = load_config(cfg_path)
@@ -116,17 +144,23 @@ def test_one_shot_persists_signals(tmp_path):
     candles = _candles()
     last_epoch = candles[-1].epoch
     obs = _obs(candle_epoch=last_epoch)
-    cond = ConditionDef(
-        id="cond-1", symbol="R_100", timeframe="1m",
-        require_observations=[{"type": "bullish_engulfing", "min_count": 1}],
+    setup = SetupDef(
+        schema_version=SCHEMA_VERSION_V1,
+        setup_id="setup-1",
+        symbol="R_100",
+        timeframe="1m",
+        enabled=True,
+        expression=ObservationRequirement(type="bullish_engulfing"),
     )
 
     engine = ConditionEngine(
-        FakeMarket(candles), [ScriptedDetector([obs])], [cond], _ready_rm(),
+        FakeMarket(candles), [ScriptedDetector([obs])], [], _ready_rm(),
+        setups=[setup],
     )
 
     signals = engine.evaluate_once()
     assert len(signals) >= 1
+    assert all((s.metadata or {}).get("kind") == "setup" for s in signals)
 
     store = SignalStore(db)
     store.open()
@@ -134,6 +168,11 @@ def test_one_shot_persists_signals(tmp_path):
         n = store.save_signals(signals)
         assert n >= 1
         assert store.signal_count() >= 1
+        row = store.get_signal(signals[0].signal_id)
+        assert row is not None
+        assert row["setup_id"] == "setup-1"
+        assert row["instance_id"].startswith("setupinst:")
+        assert row["config_id"].startswith("setupcfg:")
     finally:
         store.close()
 
@@ -146,18 +185,20 @@ def test_same_consumer_one_shot_and_continuous(tmp_path):
     store.open()
     try:
         obs = _obs()
-        sig = Signal(
-            id="sig-1", condition_id="cond-1", symbol="R_100", timeframe="1m",
-            candle_epoch=1_700_000_000, generated_at=1000000.0,
-            supporting_observations=[obs], reasons=["r1"], metadata={},
+        sig = _eligible_setup_signal(
+            sid="sigsetup:111111111111111111111111",
+            setup_id="cond-1",
+            supporting_observations=[obs],
         )
         store.save_signals([sig])
         assert store.signal_count() == 1
 
-        sig2 = Signal(
-            id="sig-2", condition_id="cond-1", symbol="R_100", timeframe="1m",
-            candle_epoch=1700000060, generated_at=1000001.0,
-            supporting_observations=[obs], reasons=["r1"], metadata={},
+        sig2 = _eligible_setup_signal(
+            sid="sigsetup:222222222222222222222222",
+            setup_id="cond-1",
+            candle_epoch=1700000060,
+            generated_at=1000001.0,
+            supporting_observations=[obs],
         )
         store.save_signals([sig2])
         assert store.signal_count() == 2
@@ -229,10 +270,10 @@ def test_one_shot_failure_returns_nonzero(tmp_path):
         id="cond-1", symbol="R_100", timeframe="1m",
         require_observations=[{"type": "bullish_engulfing", "min_count": 1}],
     )
-    sig = Signal(
-        id="sig-1", condition_id="cond-1", symbol="R_100", timeframe="1m",
-        candle_epoch=1_700_000_000, generated_at=1000000.0,
-        supporting_observations=[obs], reasons=["r1"], metadata={},
+    sig = _eligible_setup_signal(
+        sid="sigsetup:111111111111111111111111",
+        setup_id="cond-1",
+        supporting_observations=[obs],
     )
 
     async def _run():
@@ -264,10 +305,11 @@ def test_shutdown_drain_completes_current_batch(tmp_path):
     cfg_path = _write_config(tmp_path, db)
 
     obs = _obs()
-    sig = Signal(
-        id="sig-1", condition_id="c1", symbol="R_100", timeframe="1m",
-        candle_epoch=1_700_000_000, generated_at=1000000.0,
-        supporting_observations=[obs], reasons=["r"], metadata={},
+    sig = _eligible_setup_signal(
+        sid="sigsetup:111111111111111111111111",
+        setup_id="c1",
+        supporting_observations=[obs],
+        reasons=["r"],
     )
 
     async def _run():

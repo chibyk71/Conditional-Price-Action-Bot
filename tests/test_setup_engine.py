@@ -266,7 +266,9 @@ def test_legacy_condition_still_emits_via_engine():
     engine = _engine(market, conditions=[cond], detectors=[det])
     sigs = engine.evaluate_once()
     assert len(sigs) == 1
-    assert sigs[0].condition_id == "legacy_engulf"
+    assert sigs[0].setup_id == "legacy_engulf"
+    assert sigs[0].instance_id == ""
+    assert sigs[0].config_id == ""
     assert "kind" not in (sigs[0].metadata or {}) or sigs[0].metadata.get("kind") != "setup"
 
 
@@ -285,7 +287,7 @@ def test_simple_expression_completes_and_emits_signal():
     sigs = engine.evaluate_once()
     assert len(sigs) == 1
     s = sigs[0]
-    assert s.condition_id == "simple_a"
+    assert s.setup_id == "simple_a"
     assert s.symbol == SYMBOL
     assert s.timeframe == TF
     assert s.candle_epoch == ep
@@ -293,7 +295,9 @@ def test_simple_expression_completes_and_emits_signal():
     assert s.supporting_observations[0].type == "a"
     assert s.metadata.get("kind") == "setup"
     assert s.metadata.get("lifecycle_state") == LifecycleState.COMPLETED.value
-    assert s.id.startswith("sigsetup:")
+    assert s.signal_id.startswith("sigsetup:")
+    assert s.instance_id.startswith("setupinst:")
+    assert s.config_id.startswith("setupcfg:")
     inst = engine.get_instance("simple_a")
     assert inst is not None
     assert inst.state == LifecycleState.COMPLETED
@@ -335,7 +339,8 @@ def test_then_completion_across_candles():
     market.set_candles(_candles_up_to(ep1))
     sigs1 = engine.evaluate_once()
     assert len(sigs1) == 1
-    assert sigs1[0].condition_id == "then_ab"
+    assert sigs1[0].setup_id == "then_ab"
+    assert sigs1[0].signal_id.startswith("sigsetup:")
     assert engine.get_instance("then_ab").state == LifecycleState.COMPLETED
     assert {o.type for o in sigs1[0].supporting_observations} >= {"a", "b"}
 
@@ -860,14 +865,14 @@ def test_deterministic_instance_identity_and_signal_id():
     sigs = engine.evaluate_once()
     assert len(sigs) == 1
     expected_sid = _deterministic_setup_signal_id(expected_inst.instance_id, ep)
-    assert sigs[0].id == expected_sid
+    assert sigs[0].signal_id == expected_sid
 
     # Same inputs → same signal id (determinism)
     market2 = FakeMarket(_candles_up_to(ep))
     det2 = ScriptedDetector({ep: [_obs("a", ep)]})
     engine2 = _engine(market2, setups=[setup], detectors=[det2])
     sigs2 = engine2.evaluate_once()
-    assert sigs2[0].id == expected_sid
+    assert sigs2[0].signal_id == expected_sid
 
 
 # ---------------------------------------------------------------------------
@@ -920,14 +925,14 @@ def test_multiple_setups_independent_state():
     sigs0 = engine.evaluate_once()
     # simple completes; then is in progress
     assert len(sigs0) == 1
-    assert sigs0[0].condition_id == "multi_simple"
+    assert sigs0[0].setup_id == "multi_simple"
     assert engine.get_instance("multi_simple").state == LifecycleState.COMPLETED
     assert engine.get_instance("multi_then").state == LifecycleState.IN_PROGRESS
 
     market.set_candles(_candles_up_to(ep1))
     sigs1 = engine.evaluate_once()
     assert len(sigs1) == 1
-    assert sigs1[0].condition_id == "multi_then"
+    assert sigs1[0].setup_id == "multi_then"
     assert engine.get_instance("multi_then").state == LifecycleState.COMPLETED
     # simple stays completed, no second signal
     assert engine.get_instance("multi_simple").state == LifecycleState.COMPLETED
@@ -988,5 +993,5 @@ def test_setup_and_legacy_share_store_and_can_both_signal():
     )
     engine = _engine(market, setups=[setup], conditions=[cond], detectors=[det])
     sigs = engine.evaluate_once()
-    ids = {s.condition_id for s in sigs}
+    ids = {s.setup_id for s in sigs}
     assert ids == {"both_setup", "both_legacy"}

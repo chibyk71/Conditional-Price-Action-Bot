@@ -236,25 +236,22 @@ class ConditionEngine:
                 supporting = [
                     o for o in eval_obs if o.id in result.supporting_observation_ids
                 ]
-                # Derive instance_id and config_id from cond.id using the same deterministic
-                # identity pattern as the setup path (setup_instance_identity). This ensures
-                # the signal carries authoritative instance/config identity without fallback
-                # or default values, and preserves consistency across the engine architecture.
-                # The pattern: config_id:instance_key -> sha256 -> setupinst prefix.
-                _inst_id = f"setupinst:{hashlib.sha256((cond.id + ':default').encode()).hexdigest()[:24]}"
-                _cfg_id = f"setupcfg:{hashlib.sha256(cond.id.encode()).hexdigest()[:24]}"
+                # Legacy ConditionDef path (L1 / Rev2 §2.2): in-memory only.
+                # setup_id retains cond.id as the legacy condition identifier.
+                # instance_id / config_id are empty non-setup sentinels (not
+                # fabricated setupcfg:/setupinst: values). Do not set kind=setup.
                 sig = Signal.from_eval(
                     result,
                     supporting,
                     setup_id=cond.id,
-                    instance_id=_inst_id,
-                    config_id=_cfg_id,
+                    instance_id="",
+                    config_id="",
                 )
                 self._emitted.add(key)
                 signals.append(sig)
                 logger.info(
                     "SIGNAL %s symbol=%s tf=%s epoch=%s reasons=%s obs=%s",
-                    sig.condition_id,
+                    sig.setup_id,
                     sig.symbol,
                     sig.timeframe,
                     sig.candle_epoch,
@@ -372,14 +369,17 @@ class ConditionEngine:
             metadata["name"] = setup.name
 
         return Signal(
-            id=_deterministic_setup_signal_id(
+            signal_id=_deterministic_setup_signal_id(
                 life_result.instance.instance_id, candle_epoch
             ),
-            condition_id=setup.setup_id,
+            setup_id=setup.setup_id,
+            instance_id=life_result.instance.instance_id,
+            config_id=life_result.instance.config_id,
             symbol=setup.symbol,
             timeframe=setup.timeframe,
             candle_epoch=candle_epoch,
             generated_at=time.time(),
+            created_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             supporting_observations=supporting,
             reasons=reasons,
             metadata=metadata,
@@ -528,7 +528,7 @@ class ConditionEngine:
             setups=setup_views,
             detector_emitted_observation_ids=tuple(detector_emitted_ids),
             newly_accepted_observation_ids=tuple(newly_accepted_ids),
-            signal_ids=tuple(s.id for s in signals),
+            signal_ids=tuple(s.signal_id for s in signals),
             signal_count=len(signals),
         )
 

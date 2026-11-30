@@ -78,7 +78,10 @@ def test_signal_generation_and_dedup():
     sigs1 = engine.evaluate_once()
     assert len(sigs1) == 1
     s = sigs1[0]
-    assert s.condition_id == "ex_bull"
+    assert s.setup_id == "ex_bull"
+    assert s.instance_id == ""
+    assert s.config_id == ""
+    assert (s.metadata or {}).get("kind") != "setup"
     assert s.symbol == "R_100"
     assert s.timeframe == "1m"
     assert s.candle_epoch == pair[1].epoch
