@@ -34,14 +34,35 @@ from cpab.storage.restore import (
 
 
 def _make_db(db_path, signals=1):
+    """Seed a schema-v1 database with N signals and linked observations.
+
+    Columns match SCHEMA_SQL in database.py (schema version 1):
+    signals uses signal_id/setup_id/instance_id/config_id/.../payload_json/
+    identity_sha256 — not the pre-8C id/condition_id/reasons/metadata/fingerprint.
+    """
     conn = connect(db_path)
     for i in range(signals):
-        sid = f"sig-{i}"
+        sid = f"sigsetup:{i:024d}"
         conn.execute(
-            "INSERT INTO signals (id, condition_id, symbol, timeframe, "
-            "candle_epoch, generated_at, reasons, metadata, fingerprint) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (sid, "c1", "R_100", "1m", 1700000000, 1000000.0, "[]", "{}", "fp"),
+            "INSERT INTO signals ("
+            "signal_id, setup_id, instance_id, config_id, symbol, timeframe, "
+            "candle_epoch, generated_at, created_at, serializer_version, "
+            "payload_json, identity_sha256"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                sid,
+                "setup-1",
+                f"setupinst:{i:024d}",
+                f"setupcfg:{i:024d}",
+                "R_100",
+                "1m",
+                1700000000,
+                1000000.0,
+                "2026-01-01T00:00:00Z",
+                1,
+                "{}",
+                f"sha256-placeholder-{i}",
+            ),
         )
         conn.execute(
             "INSERT INTO observations (id, type, symbol, timeframe, "
@@ -49,9 +70,24 @@ def _make_db(db_path, signals=1):
             "direction, variant, detector_id, detector_config_id, "
             "metadata, payload, lifecycle_state) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (f"obs-{i}", "engulfing", "R_100", "1m", 1700000000, 1000000.0,
-             1700000000, 1700000000, 0, "bullish", None, "eng", None, "{}",
-             "{}", None),
+            (
+                f"obs-{i}",
+                "engulfing",
+                "R_100",
+                "1m",
+                1700000000,
+                1000000.0,
+                1700000000,
+                1700000000,
+                0,
+                "bullish",
+                None,
+                "eng",
+                None,
+                "{}",
+                "{}",
+                None,
+            ),
         )
         conn.execute(
             "INSERT INTO signal_observations (signal_id, observation_id) "
