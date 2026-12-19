@@ -426,8 +426,8 @@ class Signal:
     """Explainable signal produced when a condition is satisfied. No trade execution.
 
     Storage representation (§17.1) maps these fields to the ``signals`` table:
-      - id -> signal_id
-      - condition_id -> setup_id
+      - signal_id -> signal_id
+      - setup_id -> setup_id
       - instance_id -> instance_id
       - config_id -> config_id
       - timeframe -> timeframe

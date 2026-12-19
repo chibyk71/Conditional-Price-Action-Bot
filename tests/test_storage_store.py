@@ -11,6 +11,7 @@ Locked behaviour (§17.1 / integration):
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 import time
 from unittest.mock import patch
@@ -167,6 +168,35 @@ def test_legacy_condition_signal_not_persisted(tmp_path):
         n = store.save_signals([legacy])
         assert n == 0
         assert store.signal_count() == 0
+    finally:
+        store.close()
+
+
+def test_ineligible_signal_emits_exclusion_diagnostic(tmp_path, caplog):
+    """Ineligible signal is excluded and emits the deterministic diagnostic reason."""
+    db = str(tmp_path / "store.sqlite3")
+    store = SignalStore(db)
+    store.open()
+    try:
+        legacy = _make_signal(
+            sid="uuid-style-id",
+            setup_id="cond-legacy",
+            instance_id="",
+            config_id="",
+            metadata={},  # no kind=setup
+        )
+        with caplog.at_level(logging.INFO, logger="cpab.storage.store"):
+            n = store.save_signals([legacy])
+        assert n == 0
+        assert store.signal_count() == 0
+        assert any(
+            "legacy_or_invalid_setup_signal_excluded_from_persistence" in rec.getMessage()
+            for rec in caplog.records
+        ), "expected deterministic exclusion diagnostic on ineligible signal"
+        assert any(
+            "uuid-style-id" in rec.getMessage() and "reason=" in rec.getMessage()
+            for rec in caplog.records
+        ), "diagnostic should be associated with the excluded signal_id"
     finally:
         store.close()
 
