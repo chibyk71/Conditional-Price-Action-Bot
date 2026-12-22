@@ -189,7 +189,7 @@ def test_healthy_completion_snapshot_exposes_transition_and_signal():
     assert snap.cycle_recorded is True
     assert snap.evaluation_blocked is False
     assert snap.signal_count == 1
-    assert snap.signal_ids == (sigs[0].id,)
+    assert snap.signal_ids == (sigs[0].signal_id,)
     assert snap.newly_accepted_observation_ids == snap.detector_emitted_observation_ids
     assert len(snap.series) == 1
     assert snap.series[0].data_ok is True
@@ -432,7 +432,7 @@ def test_deterministic_replay_equivalent_monitoring():
     sigs1, snap1 = run_once()
     sigs2, snap2 = run_once()
     assert len(sigs1) == len(sigs2) == 1
-    assert sigs1[0].id == sigs2[0].id
+    assert sigs1[0].signal_id == sigs2[0].signal_id
     assert snap1.signal_ids == snap2.signal_ids
     assert snap1.setups[0].instance_id == snap2.setups[0].instance_id
     assert snap1.newly_accepted_observation_ids == snap2.newly_accepted_observation_ids
@@ -502,7 +502,7 @@ def test_legacy_condition_signal_appears_in_snapshot():
     assert len(sigs) == 1
     snap = engine.last_monitoring_snapshot
     assert snap.signal_count == 1
-    assert snap.signal_ids == (sigs[0].id,)
+    assert snap.signal_ids == (sigs[0].signal_id,)
 
 
 def test_and_expression_incomplete_then_completes_in_snapshot():
@@ -534,7 +534,7 @@ def test_and_expression_incomplete_then_completes_in_snapshot():
     assert len(sigs2) == 1
     snap2 = engine.last_monitoring_snapshot
     assert snap2.signal_count == 1
-    assert snap2.signal_ids == (sigs2[0].id,)
+    assert snap2.signal_ids == (sigs2[0].signal_id,)
     sv2 = snap2.setups[0]
     assert sv2.state == LifecycleState.COMPLETED.value
     assert sv2.transitioned is True
@@ -568,7 +568,7 @@ def test_or_expression_incomplete_then_one_branch_completes_in_snapshot():
     assert len(sigs2) == 1
     snap2 = engine.last_monitoring_snapshot
     assert snap2.signal_count == 1
-    assert snap2.signal_ids == (sigs2[0].id,)
+    assert snap2.signal_ids == (sigs2[0].signal_id,)
     sv2 = snap2.setups[0]
     assert sv2.state == LifecycleState.COMPLETED.value
     assert sv2.transitioned is True

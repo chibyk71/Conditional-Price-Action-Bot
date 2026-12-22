@@ -149,7 +149,7 @@ class ReplayResult:
         return {
             "cycles": [asdict(c) for c in self.cycles],
             "final_setup_states": dict(self.final_setup_states),
-            "signal_ids": [s.id for s in self.signals],
+            "signal_ids": [s.signal_id for s in self.signals],
             "type_report_warnings": list(self.type_report_warnings),
             "required_types": list(self.required_types),
             "wired_types": list(self.wired_types),
@@ -408,7 +408,7 @@ def run_replay(config: ReplayRunConfig) -> ReplayResult:
 
         emitted_ids = tuple(mon.detector_emitted_observation_ids) if mon else ()
         accepted_ids = tuple(mon.newly_accepted_observation_ids) if mon else ()
-        sig_ids = tuple(s.id for s in signals)
+        sig_ids = tuple(s.signal_id for s in signals)
         by_id = {o.id: o for o in store.all()}
 
         def _obs_identity(oid: str) -> dict[str, Any]:

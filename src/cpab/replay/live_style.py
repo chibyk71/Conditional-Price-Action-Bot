@@ -433,7 +433,7 @@ def run_live_style(config: LiveStyleConfig) -> ReplayResult:
 
         accepted_obs = tuple(_obs_identity(oid) for oid in accepted_ids)
         emitted_obs = tuple(_obs_identity(oid) for oid in emitted_ids)
-        sig_ids = tuple(s.id for s in signals)
+        sig_ids = tuple(s.signal_id for s in signals)
 
         mon_view = {
             "evaluation_blocked": mon.evaluation_blocked if mon else blocked,

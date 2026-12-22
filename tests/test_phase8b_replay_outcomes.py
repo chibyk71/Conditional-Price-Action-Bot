@@ -129,7 +129,7 @@ def test_phase8a_completion_via_replay_independent_run():
             arm_count=6,
         )
     )
-    assert result.signals[0].id == result2.signals[0].id
+    assert result.signals[0].signal_id == result2.signals[0].signal_id
     assert result.final_setup_states == result2.final_setup_states
 
 
@@ -212,7 +212,7 @@ def test_replay_fresh_state_isolation():
     r1 = _run()
     r2 = _run()
     assert r1.final_setup_states == r2.final_setup_states
-    assert [s.id for s in r1.signals] == [s.id for s in r2.signals]
+    assert [s.signal_id for s in r1.signals] == [s.signal_id for s in r2.signals]
 
 
 def test_replay_records_per_cycle_fields():

@@ -179,7 +179,9 @@ def test_engine_multi_component_retention_activates_once():
     signals_16 = run_through(16)
     assert len(signals_16) == 1
     sig = signals_16[0]
-    assert sig.condition_id == "multi_setup"
+    assert sig.setup_id == "multi_setup"
+    assert sig.instance_id == ""
+    assert sig.config_id == ""
     assert sig.candle_epoch == engulf_epoch
     types = {o.type for o in sig.supporting_observations}
     assert types == {"swing_high", "zone_retest", "bearish_engulfing"}
